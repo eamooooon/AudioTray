@@ -115,6 +115,10 @@ if (Test-Path $iconPng) {
 }
 
 $compilerArgs += $source
+$compilerArgs += (Join-Path $root 'src\ThemedScrollPanel.cs')
+$compilerArgs += (Join-Path $root 'src\AudioControls.cs')
+$compilerArgs += (Join-Path $root 'src\AudioControlPage.cs')
+$compilerArgs += (Join-Path $root 'src\ThemeMode.cs')
 
 & $compiler @compilerArgs
 

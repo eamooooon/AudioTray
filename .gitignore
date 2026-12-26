@@ -1,0 +1,4 @@
+build/
+.memorax-code/
+*.user
+*.suo
