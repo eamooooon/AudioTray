@@ -396,7 +396,7 @@ namespace AudioTray
                 var tabIndex = i;
                 var active = tabIndex == selectedTab;
                 var normalBg = active
-                    ? Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x99, 0xFF, 0xFF, 0xFF))
+                    ? Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x52, 0xFF, 0xFF, 0xFF))
                     : MediaBrushes.Transparent;
                 var hoverBg = Brush(dark ? MediaColor.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x12, 0x00, 0x00, 0x00));
                 var borderBrush = active
@@ -517,8 +517,8 @@ namespace AudioTray
 
             var normalBg = highlighted
                 ? Brush(dark ? MediaColor.FromArgb(0x2E, 0x4F, 0xB3, 0xBF) : MediaColor.FromArgb(0x24, 0x38, 0x95, 0xA3))
-                : Brush(dark ? MediaColor.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
-            var hoverBg = Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
+                : Brush(dark ? MediaColor.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x46, 0xFF, 0xFF, 0xFF));
+            var hoverBg = Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x7A, 0xFF, 0xFF, 0xFF));
             var borderBrush = highlighted
                 ? Brush(dark ? MediaColor.FromArgb(0x55, 0x4F, 0xB3, 0xBF) : MediaColor.FromArgb(0x55, 0x38, 0x95, 0xA3))
                 : Brush(dark ? MediaColor.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x1A, 0x00, 0x00, 0x00));
@@ -704,7 +704,7 @@ namespace AudioTray
                 var mode = m.Item1;
                 var active = mode == currentMode;
                 var bg = active
-                    ? Brush(dark ? MediaColor.FromArgb(0x2E, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0xDC, 0xFF, 0xFF, 0xFF))
+                    ? Brush(dark ? MediaColor.FromArgb(0x2E, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x52, 0xFF, 0xFF, 0xFF))
                     : MediaBrushes.Transparent;
                 var hover = Brush(dark ? MediaColor.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x10, 0x00, 0x00, 0x00));
                 var pill = new Border
