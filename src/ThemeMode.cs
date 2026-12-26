@@ -56,7 +56,7 @@ namespace AudioTray
 
     internal sealed class ThemeModeRow : DeviceRowPanel
     {
-        private static readonly Font RowLabelFont = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+        private static readonly Font RowLabelFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
         private readonly Label title;
         private readonly ThemeModeSegment selector;
         private readonly Action<ThemeMode> change;
@@ -164,7 +164,7 @@ namespace AudioTray
             AccessibleRole = AccessibleRole.PageTabList;
             AccessibleName = "界面主题选项";
             AccessibleDescription = "使用左右方向键选择深色、浅色或跟随系统；Home 和 End 可快速切换。";
-            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+            Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             ApplyTheme(true);
         }

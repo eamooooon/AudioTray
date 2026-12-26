@@ -19,9 +19,11 @@ namespace AudioTray
         private readonly Label empty = new Label { Height = 52, TextAlign = ContentAlignment.MiddleLeft };
         private readonly Timer refreshTimer = new Timer { Interval = 1800 };
         private readonly Dictionary<string, Control> rows = new Dictionary<string, Control>(StringComparer.OrdinalIgnoreCase);
+        private readonly HiddenSectionHeader hiddenHeader;
         private readonly VolumeRow inputVolume;
         private string defaultInputId;
         private bool dark;
+        private bool hiddenExpanded;
 
         public event EventHandler PreferredHeightChanged;
 
@@ -48,6 +50,16 @@ namespace AudioTray
                 inputVolume.MuteClicked += muted => ChangeDefaultInput(id => AudioControls.SetInputMute(id, muted));
                 Controls.Add(inputVolume);
                 UpdateInputVolume(null);
+            }
+            else if (!compact)
+            {
+                hiddenHeader = new HiddenSectionHeader();
+                hiddenHeader.Click += delegate
+                {
+                    hiddenExpanded = !hiddenExpanded;
+                    hiddenHeader.Expanded = hiddenExpanded;
+                    RefreshValues(false);
+                };
             }
             Controls.Add(message);
             scroll.Content.Padding = new Padding(0, compact ? Dpi.S(4) : 12, 0, compact ? Dpi.S(2) : 0);
@@ -82,6 +94,11 @@ namespace AudioTray
             {
                 refreshTimer.Dispose();
                 if (empty.Parent == null) empty.Dispose();
+                if (hiddenHeader != null && hiddenHeader.Parent == null) hiddenHeader.Dispose();
+                foreach (var row in rows.Values)
+                {
+                    if (row.Parent == null) row.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -102,6 +119,7 @@ namespace AudioTray
             }
             else
             {
+                if (hiddenHeader != null) hiddenHeader.ApplyTheme(dark);
                 foreach (VolumeRow row in rows.Values) row.ApplyTheme(dark);
             }
         }
@@ -131,14 +149,60 @@ namespace AudioTray
                 }
                 else
                 {
-                    var index = 0;
-                    foreach (var item in AudioControls.GetApplications().OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Id, StringComparer.Ordinal))
+                    var allApps = AudioControls.GetApplications()
+                        .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+                        .ThenBy(item => item.Id, StringComparer.Ordinal)
+                        .ToList();
+                    var visibleList = new List<ApplicationVolumeState>();
+                    var hiddenList = new List<ApplicationVolumeState>();
+                    foreach (var item in allApps)
                     {
                         seen.Add(item.Id);
+                        if (!compact && context.IsMixerAppHidden(item.Id)) hiddenList.Add(item);
+                        else visibleList.Add(item);
+                    }
+
+                    var index = 0;
+                    foreach (var item in visibleList)
+                    {
                         var row = GetApplicationRow(item.Id);
                         row.UpdateValues(item.Name, item.MinVolume, item.MaxVolume, item.Muted, true, item.MixedMute);
+                        row.SetHiddenState(false);
                         row.SetApplicationIcon(item.ExecutablePath);
+                        EnsureRowAttached(row);
                         MoveRow(row, index++);
+                    }
+
+                    if (hiddenHeader != null)
+                    {
+                        if (hiddenList.Count > 0)
+                        {
+                            hiddenHeader.SetState(hiddenList.Count, hiddenExpanded);
+                            hiddenHeader.Width = RowWidth;
+                            if (hiddenHeader.Parent == null) scroll.Content.Controls.Add(hiddenHeader);
+                            MoveRow(hiddenHeader, index++);
+
+                            foreach (var item in hiddenList)
+                            {
+                                var row = GetApplicationRow(item.Id);
+                                row.UpdateValues(item.Name, item.MinVolume, item.MaxVolume, item.Muted, true, item.MixedMute);
+                                row.SetHiddenState(true);
+                                row.SetApplicationIcon(item.ExecutablePath);
+                                if (hiddenExpanded)
+                                {
+                                    EnsureRowAttached(row);
+                                    MoveRow(row, index++);
+                                }
+                                else if (row.Parent != null)
+                                {
+                                    scroll.Content.Controls.Remove(row);
+                                }
+                            }
+                        }
+                        else if (hiddenHeader.Parent != null)
+                        {
+                            scroll.Content.Controls.Remove(hiddenHeader);
+                        }
                     }
                 }
 
@@ -232,9 +296,16 @@ namespace AudioTray
             var row = new VolumeRow(false, compact, false);
             row.VolumeCommitted += value => RunChange(delegate { AudioControls.SetApplicationVolume(id, value); });
             row.MuteClicked += muted => RunChange(delegate { AudioControls.SetApplicationMute(id, muted); });
+            row.HideToggled += hidden => RunChange(delegate { context.SetMixerAppHidden(id, hidden); });
             row.ApplyTheme(dark);
             AddRow(id, row);
             return row;
+        }
+
+        private void EnsureRowAttached(Control row)
+        {
+            row.Width = RowWidth;
+            if (row.Parent == null) scroll.Content.Controls.Add(row);
         }
 
         private void AddRow(string id, Control row)
@@ -399,7 +470,7 @@ namespace AudioTray
 
     internal sealed class InputDeviceRow : DeviceRowPanel
     {
-        private static readonly Font InputTitleFont = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+        private static readonly Font InputTitleFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
         private readonly CheckTile cycle;
         private readonly MultilineCenterLabel title;
         private readonly bool compact;
@@ -582,7 +653,7 @@ namespace AudioTray
             if (hovered || pressed)
             {
                 var bgRect = new Rectangle(0, 0, Width - 1, Height - 1);
-                using (var path = UiDrawing.RoundedRectangle(bgRect, Dpi.S(6)))
+                using (var path = UiDrawing.RoundedRectangle(bgRect, Math.Min(7, Height / 4)))
                 using (var brush = new SolidBrush(HoverColor))
                 {
                     g.FillPath(brush, path);
@@ -591,8 +662,8 @@ namespace AudioTray
 
             var cx = Width / 2f;
             var cy = Height / 2f;
-            var s = Dpi.Scale;
-            var stroke = Math.Max(1.3f, 1.35f * s);
+            var s = Math.Max(0.85f, Math.Min(Width, Height) / 24f);
+            var stroke = Math.Max(1.3f, 1.4f * s);
             var fg = !Enabled ? Color.FromArgb(130, IconColor) : (muted ? MutedColor : IconColor);
 
             using (var pen = new Pen(fg, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
@@ -638,13 +709,216 @@ namespace AudioTray
         }
     }
 
+    internal sealed class EyeIconButton : Control
+    {
+        private bool hiddenState;
+        private bool hovered;
+        private bool pressed;
+
+        public Color IconColor { get; set; }
+        public Color ActiveColor { get; set; }
+        public Color HoverColor { get; set; }
+
+        public bool HiddenState
+        {
+            get { return hiddenState; }
+            set
+            {
+                if (hiddenState == value) return;
+                hiddenState = value;
+                Invalidate();
+            }
+        }
+
+        public EyeIconButton()
+        {
+            DoubleBuffered = true;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            IconColor = Color.FromArgb(160, 160, 168);
+            ActiveColor = Color.FromArgb(79, 179, 191);
+            HoverColor = Color.FromArgb(64, 64, 68);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Space || keyData == Keys.Enter) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hovered = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { pressed = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent == null ? BackColor : Parent.BackColor);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (hovered || pressed)
+            {
+                var bgRect = new Rectangle(0, 0, Width - 1, Height - 1);
+                using (var path = UiDrawing.RoundedRectangle(bgRect, Math.Min(7, Height / 4)))
+                using (var brush = new SolidBrush(HoverColor))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+
+            var cx = Width / 2f;
+            var cy = Height / 2f;
+            var s = Math.Max(0.85f, Math.Min(Width, Height) / 24f);
+            var fg = hiddenState ? ActiveColor : IconColor;
+            using (var pen = new Pen(fg, Math.Max(1.3f, 1.4f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var pupilBrush = new SolidBrush(fg))
+            {
+                // Clean almond eye outline
+                var rx = 7.2f * s;
+                var ry = 4.6f * s;
+                using (var eye = new GraphicsPath())
+                {
+                    eye.AddBezier(
+                        cx - rx, cy,
+                        cx - rx * 0.45f, cy - ry * 1.35f,
+                        cx + rx * 0.45f, cy - ry * 1.35f,
+                        cx + rx, cy);
+                    eye.AddBezier(
+                        cx + rx, cy,
+                        cx + rx * 0.45f, cy + ry * 1.35f,
+                        cx - rx * 0.45f, cy + ry * 1.35f,
+                        cx - rx, cy);
+                    g.DrawPath(pen, eye);
+                }
+                var pr = 2.1f * s;
+                g.FillEllipse(pupilBrush, cx - pr, cy - pr, pr * 2f, pr * 2f);
+                if (hiddenState)
+                {
+                    g.DrawLine(pen, cx - 6.4f * s, cy - 5.8f * s, cx + 6.4f * s, cy + 5.8f * s);
+                }
+            }
+        }
+    }
+
+    internal sealed class HiddenSectionHeader : Control
+    {
+        private static readonly Font HeaderFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
+        private bool expanded;
+        private bool hovered;
+        private int count;
+        private Color textColor = Color.FromArgb(165, 165, 172);
+        private Color hoverColor = Color.FromArgb(52, 52, 56);
+        private Color lineColor = Color.FromArgb(62, 62, 66);
+
+        public bool Expanded
+        {
+            get { return expanded; }
+            set { expanded = value; Invalidate(); }
+        }
+
+        public HiddenSectionHeader()
+        {
+            DoubleBuffered = true;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            Height = 36;
+            Margin = new Padding(0, 6, 0, 6);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        public void SetState(int hiddenCount, bool isExpanded)
+        {
+            count = hiddenCount;
+            expanded = isExpanded;
+            AccessibleName = string.Format("已隐藏应用 ({0})", count);
+            Invalidate();
+        }
+
+        public void ApplyTheme(bool dark)
+        {
+            BackColor = dark ? Color.FromArgb(38, 38, 38) : Color.FromArgb(246, 246, 246);
+            textColor = dark ? Color.FromArgb(168, 168, 176) : Color.FromArgb(105, 105, 112);
+            hoverColor = dark ? Color.FromArgb(50, 50, 54) : Color.FromArgb(234, 234, 238);
+            lineColor = dark ? Color.FromArgb(58, 58, 62) : Color.FromArgb(218, 218, 224);
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hovered = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent == null ? BackColor : Parent.BackColor);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (hovered)
+            {
+                using (var path = UiDrawing.RoundedRectangle(new Rectangle(0, 2, Width - 1, Height - 5), 7))
+                using (var brush = new SolidBrush(hoverColor))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+
+            var label = string.Format("已隐藏应用 ({0})", count);
+            var cy = Height / 2f;
+            var cx = 16f;
+            using (var pen = new Pen(textColor, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                if (expanded)
+                {
+                    g.DrawLines(pen, new[] { new PointF(cx - 4f, cy - 2f), new PointF(cx, cy + 2.5f), new PointF(cx + 4f, cy - 2f) });
+                }
+                else
+                {
+                    g.DrawLines(pen, new[] { new PointF(cx - 2f, cy - 4f), new PointF(cx + 2.5f, cy), new PointF(cx - 2f, cy + 4f) });
+                }
+            }
+
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            var textSize = TextRenderer.MeasureText(g, label, HeaderFont, Size.Empty, flags);
+            var textRect = new Rectangle(30, 0, textSize.Width + 6, Height);
+            TextRenderer.DrawText(g, label, HeaderFont, textRect, textColor, flags);
+
+            var lineStart = textRect.Right + 10;
+            if (lineStart < Width - 12)
+            {
+                using (var linePen = new Pen(lineColor, 1))
+                {
+                    g.DrawLine(linePen, lineStart, Height / 2, Width - 12, Height / 2);
+                }
+            }
+        }
+    }
+
     internal sealed class VolumeRow : Panel
     {
         private const string RangeHint = "各音频会话的音量不同。调节滑块会将它们设为同一个音量。";
         private readonly Label name = new Label { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly Label value = new Label { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly VolumeSlider slider = new VolumeSlider();
-        private readonly RoundedButton mute;
+        private readonly EyeIconButton hideIcon;
         private readonly MuteIconButton muteIcon;
         private readonly bool showApplicationIcon;
         private readonly bool compact;
@@ -655,9 +929,12 @@ namespace AudioTray
         private string iconPath;
         private Color border;
         private bool muted;
+        private bool hiddenInTray;
+        private bool dark;
 
         public event Action<int> VolumeCommitted;
         public event Action<bool> MuteClicked;
+        public event Action<bool> HideToggled;
         public bool Dragging { get { return slider.Dragging; } }
 
         public VolumeRow(bool masterInput, bool compact = false, bool microphoneIcon = false)
@@ -680,14 +957,20 @@ namespace AudioTray
             }
             else
             {
-                Height = masterInput ? Math.Max(60, Font.Height + 18) : 90;
+                Height = masterInput ? Math.Max(60, Font.Height + 18) : 80;
                 Margin = new Padding(0, 0, 0, 9);
-                mute = new RoundedButton();
-                mute.Click += delegate { if (MuteClicked != null) MuteClicked(!muted); };
+                muteIcon = new MuteIconButton(microphoneIcon);
+                muteIcon.Click += delegate { if (MuteClicked != null) MuteClicked(!muted); };
                 Controls.Add(name);
                 Controls.Add(slider);
                 Controls.Add(value);
-                Controls.Add(mute);
+                Controls.Add(muteIcon);
+                if (showApplicationIcon)
+                {
+                    hideIcon = new EyeIconButton();
+                    hideIcon.Click += delegate { if (HideToggled != null) HideToggled(!hiddenInTray); };
+                    Controls.Add(hideIcon);
+                }
             }
             ResizeControls();
             slider.PreviewChanged += delegate { value.Text = slider.Value + "%"; };
@@ -713,7 +996,6 @@ namespace AudioTray
             }
             slider.Mixed = mixed;
             slider.Enabled = canAdjust;
-            if (mute != null) mute.Enabled = canAdjust;
             if (muteIcon != null) muteIcon.Enabled = canAdjust;
             slider.AccessibleName = title + " 音量";
             volumeText = canAdjust ? (mixed ? minLevel + "–" + maxLevel + "%" : minLevel + "%") : "不可调";
@@ -724,11 +1006,6 @@ namespace AudioTray
         private void SetMuteAppearance(bool isMuted, bool hasMixedMute)
         {
             var actionText = isMuted ? "取消静音" : (hasMixedMute ? "全部静音" : "静音");
-            if (mute != null)
-            {
-                mute.Text = actionText;
-                mute.AccessibleName = name.Text + " " + actionText;
-            }
             if (muteIcon != null)
             {
                 muteIcon.Muted = isMuted;
@@ -750,12 +1027,37 @@ namespace AudioTray
                 tooltip.SetToolTip(name, deviceName);
             }
             slider.AccessibleName = deviceName + " 音量";
-            if (mute != null) mute.AccessibleName = deviceName + " " + mute.Text;
             if (muteIcon != null) muteIcon.AccessibleName = deviceName + " " + (muted ? "取消静音" : "静音");
+        }
+
+        public void SetHiddenState(bool hidden)
+        {
+            hiddenInTray = hidden;
+            if (hideIcon != null)
+            {
+                hideIcon.HiddenState = hidden;
+                hideIcon.AccessibleName = name.Text + (hidden ? " 恢复在托盘中显示" : " 在托盘中隐藏");
+                tooltip.SetToolTip(hideIcon, hidden ? "点击恢复在托盘混音面板中显示" : "点击在托盘混音面板中隐藏该应用");
+                ApplyHiddenVisual();
+            }
+        }
+
+        private void ApplyHiddenVisual()
+        {
+            if (hideIcon == null) return;
+            name.ForeColor = hiddenInTray
+                ? (dark ? Color.FromArgb(140, 140, 148) : Color.FromArgb(148, 148, 154))
+                : (dark ? Color.FromArgb(242, 242, 244) : Color.FromArgb(28, 28, 30));
+            hideIcon.BackColor = BackColor;
+            hideIcon.IconColor = dark ? Color.FromArgb(172, 172, 180) : Color.FromArgb(100, 100, 108);
+            hideIcon.ActiveColor = dark ? Color.FromArgb(79, 179, 191) : Color.FromArgb(46, 142, 156);
+            hideIcon.HoverColor = dark ? Color.FromArgb(64, 64, 68) : Color.FromArgb(232, 232, 238);
+            hideIcon.Invalidate();
         }
 
         public void ApplyTheme(bool dark)
         {
+            this.dark = dark;
             BackColor = compact
                 ? (dark ? Color.FromArgb(34, 34, 36) : Color.FromArgb(247, 247, 249))
                 : (dark ? Color.FromArgb(48, 48, 48) : Color.White);
@@ -772,17 +1074,10 @@ namespace AudioTray
                 muteIcon.BackColor = BackColor;
                 muteIcon.IconColor = dark ? Color.FromArgb(186, 186, 194) : Color.FromArgb(92, 92, 98);
                 muteIcon.MutedColor = dark ? Color.FromArgb(255, 138, 148) : Color.FromArgb(196, 43, 28);
-                muteIcon.HoverColor = dark ? Color.FromArgb(48, 48, 52) : Color.FromArgb(235, 235, 240);
+                muteIcon.HoverColor = dark ? Color.FromArgb(64, 64, 68) : Color.FromArgb(232, 232, 238);
                 muteIcon.Invalidate();
             }
-            if (mute != null)
-            {
-                mute.SurfaceColor = dark ? Color.FromArgb(55, 55, 55) : Color.FromArgb(242, 242, 242);
-                mute.HoverColor = dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(227, 227, 227);
-                mute.BorderColor = border;
-                mute.TextColor = name.ForeColor;
-                mute.Invalidate();
-            }
+            ApplyHiddenVisual();
             Invalidate(true);
         }
 
@@ -816,23 +1111,33 @@ namespace AudioTray
                 return;
             }
 
-            if (mute == null) return;
             if (showApplicationIcon)
             {
-                var controlTop = 49;
-                var controlHeight = 31;
-                name.SetBounds(57, 8, Math.Max(1, Width - 75), 34);
-                mute.SetBounds(Width - 122, controlTop, 104, controlHeight);
-                value.SetBounds(Width - 251, controlTop, 116, controlHeight);
-                slider.SetBounds(18, controlTop, Math.Max(1, Width - 271), controlHeight);
+                var iconBtnSize = 30;
+                if (hideIcon != null)
+                {
+                    hideIcon.SetBounds(Width - 18 - iconBtnSize, 10, iconBtnSize, iconBtnSize);
+                    name.SetBounds(56, 9, Math.Max(1, Width - 114), 32);
+                }
+                else
+                {
+                    name.SetBounds(56, 9, Math.Max(1, Width - 74), 32);
+                }
+
+                var controlTop = 43;
+                var valW = 84;
+                if (muteIcon != null) muteIcon.SetBounds(16, controlTop, iconBtnSize, iconBtnSize);
+                value.SetBounds(Width - 18 - valW, controlTop, valW, iconBtnSize);
+                slider.SetBounds(52, controlTop, Math.Max(1, Width - 76 - valW), iconBtnSize);
                 return;
             }
 
-            var top = (Height - 34) / 2;
-            name.SetBounds(18, top, 104, 34);
-            slider.SetBounds(122, top, Math.Max(1, Width - 326), 34);
-            value.SetBounds(Width - 202, top, 67, 34);
-            mute.SetBounds(Width - 122, top, 104, 34);
+            var top = (Height - 32) / 2;
+            var mSize = 32;
+            name.SetBounds(18, top, 96, 32);
+            if (muteIcon != null) muteIcon.SetBounds(114, top, mSize, mSize);
+            value.SetBounds(Width - 82, top, 64, 32);
+            slider.SetBounds(152, top, Math.Max(1, Width - 240), 32);
         }
 
         private static readonly Dictionary<string, Icon> IconCache = new Dictionary<string, Icon>(StringComparer.OrdinalIgnoreCase);

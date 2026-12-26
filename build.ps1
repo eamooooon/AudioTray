@@ -93,6 +93,7 @@ function Convert-PngToIco {
     }
 }
 
+$wpfDir = Join-Path (Split-Path -Parent $compiler) 'WPF'
 $compilerArgs = @(
     '/nologo',
     '/target:winexe',
@@ -105,7 +106,11 @@ $compilerArgs = @(
     '/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll',
     '/reference:System.Xml.dll',
-    '/reference:System.Xml.Serialization.dll'
+    '/reference:System.Xml.Serialization.dll',
+    '/reference:System.Xaml.dll',
+    "/reference:$(Join-Path $wpfDir 'WindowsBase.dll')",
+    "/reference:$(Join-Path $wpfDir 'PresentationCore.dll')",
+    "/reference:$(Join-Path $wpfDir 'PresentationFramework.dll')"
 )
 
 if (Test-Path $iconPng) {
@@ -119,6 +124,7 @@ $compilerArgs += (Join-Path $root 'src\ThemedScrollPanel.cs')
 $compilerArgs += (Join-Path $root 'src\AudioControls.cs')
 $compilerArgs += (Join-Path $root 'src\AudioControlPage.cs')
 $compilerArgs += (Join-Path $root 'src\ThemeMode.cs')
+$compilerArgs += (Join-Path $root 'src\TrayFlyoutWindow.cs')
 
 & $compiler @compilerArgs
 

@@ -376,6 +376,7 @@ namespace AudioTray
         public List<string> CycleDeviceIds { get; set; }
         public List<DeviceSelection> CycleDevices { get; set; }
         public List<string> InputCycleDeviceIds { get; set; }
+        public List<string> HiddenMixerAppIds { get; set; }
         public List<DeviceMark> Marks { get; set; }
 
         public AppConfig()
@@ -389,6 +390,7 @@ namespace AudioTray
             CycleDeviceIds = new List<string>();
             CycleDevices = new List<DeviceSelection>();
             InputCycleDeviceIds = new List<string>();
+            HiddenMixerAppIds = new List<string>();
             Marks = new List<DeviceMark>();
         }
     }
@@ -496,7 +498,7 @@ namespace AudioTray
         private List<AudioDevice> devices;
         private string currentDeviceId;
         private SettingsForm settingsForm;
-        private SettingsForm trayPanel;
+        private TrayFlyoutWindow trayPanel;
         private bool darkMode;
         private Icon currentIcon;
         private Bitmap currentBitmap;
@@ -506,13 +508,18 @@ namespace AudioTray
         public TrayAppContext()
         {
             configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "audiotray.config.xml");
-            knownColors = new Dictionary<string, Color>
+            knownColors = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase)
             {
-                { "Blue", Color.FromArgb(0, 122, 255) },
+                { "Blue", Color.FromArgb(59, 130, 246) },
+                { "Cyan", Color.FromArgb(6, 182, 212) },
+                { "Teal", Color.FromArgb(20, 184, 166) },
                 { "Green", Color.FromArgb(34, 197, 94) },
+                { "Yellow", Color.FromArgb(234, 179, 8) },
+                { "Orange", Color.FromArgb(249, 115, 22) },
                 { "Red", Color.FromArgb(239, 68, 68) },
-                { "Yellow", Color.FromArgb(245, 158, 11) },
-                { "Purple", Color.FromArgb(168, 85, 247) }
+                { "Pink", Color.FromArgb(236, 72, 153) },
+                { "Purple", Color.FromArgb(168, 85, 247) },
+                { "Slate", Color.FromArgb(148, 163, 184) }
             };
 
             config = LoadConfig(configPath);
@@ -536,6 +543,27 @@ namespace AudioTray
             {
                 if (e.Button == MouseButtons.Left) ShowTrayPanel(Cursor.Position);
             };
+            ScheduleFlyoutWarmup();
+        }
+
+        private void ScheduleFlyoutWarmup()
+        {
+            var warmup = new Timer { Interval = 400 };
+            warmup.Tick += delegate
+            {
+                warmup.Stop();
+                warmup.Dispose();
+                if (trayPanel == null)
+                {
+                    try
+                    {
+                        trayPanel = new TrayFlyoutWindow(this);
+                        trayPanel.WarmUp();
+                    }
+                    catch { }
+                }
+            };
+            warmup.Start();
         }
 
         protected override void Dispose(bool disposing)
@@ -553,7 +581,7 @@ namespace AudioTray
                 }
                 if (trayPanel != null)
                 {
-                    trayPanel.Dispose();
+                    trayPanel.Close();
                     trayPanel = null;
                 }
 
@@ -614,6 +642,10 @@ namespace AudioTray
                 .ToList();
 
             normalized.InputCycleDeviceIds = (normalized.InputCycleDeviceIds ?? new List<string>())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            normalized.HiddenMixerAppIds = (normalized.HiddenMixerAppIds ?? new List<string>())
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -759,30 +791,19 @@ namespace AudioTray
         {
             var menu = CreateThemedContextMenu();
 
-            var openItem = new ToolStripMenuItem("\u6253\u5f00\u8bbe\u7f6e") { AutoSize = false, Height = 34 };
-            openItem.Click += delegate { ShowSettings(SettingsForm.SettingsTab); };
+            var panelItem = new ToolStripMenuItem("打开面板") { AutoSize = false, Height = 34 };
+            panelItem.Click += delegate { ShowTrayPanel(Cursor.Position); };
+            menu.Items.Add(panelItem);
+
+            var openItem = new ToolStripMenuItem("偏好设置") { AutoSize = false, Height = 34 };
+            openItem.Click += delegate { ShowTrayPanel(Cursor.Position, SettingsForm.SettingsTab); };
             menu.Items.Add(openItem);
 
-            var inputItem = new ToolStripMenuItem("\u8f93\u5165\u8bbe\u5907");
-            inputItem.Click += delegate { ShowSettings(SettingsForm.InputTab); };
-            menu.Items.Add(inputItem);
-
-            var mixerItem = new ToolStripMenuItem("\u5e94\u7528\u97f3\u91cf");
-            mixerItem.Click += delegate { ShowSettings(SettingsForm.MixerTab); };
-            menu.Items.Add(mixerItem);
-
-            var switchInputItem = new ToolStripMenuItem("切换到下一个输入设备")
-            {
-                ShortcutKeyDisplayString = inputHotkeyWindow.Registered ? FormatHotkey(config.InputHotkeyModifiers, config.InputHotkeyKey).Replace(" + ", "+") : string.Empty
-            };
-            switchInputItem.Click += delegate { SwitchNextInputDevice(); };
-            menu.Items.Add(switchInputItem);
-
-            menu.Items.Add(new ToolStripSeparator());
             var refreshItem = new ToolStripMenuItem("\u5237\u65b0\u8bbe\u5907") { AutoSize = false, Height = 34 };
             refreshItem.Click += delegate { RefreshAll(); };
             menu.Items.Add(refreshItem);
 
+            menu.Items.Add(new ToolStripSeparator());
             var exitItem = new ToolStripMenuItem("\u9000\u51fa") { AutoSize = false, Height = 34 };
             exitItem.Click += delegate { ExitThread(); };
             menu.Items.Add(exitItem);
@@ -910,11 +931,29 @@ namespace AudioTray
             return mark == null ? null : mark.ColorName;
         }
 
+        public bool TryResolveColor(string colorName, out Color color)
+        {
+            color = Color.Empty;
+            if (string.IsNullOrWhiteSpace(colorName)) return false;
+            if (knownColors.TryGetValue(colorName, out color)) return true;
+            var trimmed = colorName.Trim();
+            if (trimmed.StartsWith("#", StringComparison.Ordinal) && (trimmed.Length == 7 || trimmed.Length == 9))
+            {
+                try
+                {
+                    color = ColorTranslator.FromHtml(trimmed);
+                    return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
         private Color GetCurrentColor()
         {
             var mark = GetMark(currentDeviceId);
             Color color;
-            return mark != null && knownColors.TryGetValue(mark, out color) ? color : Color.FromArgb(107, 114, 128);
+            return TryResolveColor(mark, out color) ? color : Color.FromArgb(107, 114, 128);
         }
 
         private void UpdateTrayIcon()
@@ -1047,52 +1086,42 @@ namespace AudioTray
 
         public void ShowSettings(int? tab = null)
         {
-            if (trayPanel != null && !trayPanel.IsDisposed) trayPanel.Hide();
+            if (trayPanel != null && !trayPanel.IsClosed) trayPanel.HideFlyout();
             if (settingsForm == null || settingsForm.IsDisposed)
             {
                 settingsForm = new SettingsForm(this);
             }
 
-            if (tab.HasValue) settingsForm.SelectTab(tab.Value);
+            settingsForm.SelectTab(SettingsForm.SettingsTab);
             settingsForm.RefreshFromContext();
             settingsForm.Show();
             settingsForm.WindowState = FormWindowState.Normal;
             settingsForm.Activate();
         }
 
-        private float trayPanelDpiScale;
-
-        private void ShowTrayPanel(Point anchor)
+        private void ShowTrayPanel(Point anchor, int? targetTab = null)
         {
-            Dpi.UpdateForPoint(anchor);
             ApplyCurrentTheme();
-            if (trayPanel != null && !trayPanel.IsDisposed && Math.Abs(trayPanelDpiScale - Dpi.Scale) > 0.01f)
+            if (trayPanel == null || trayPanel.IsClosed)
             {
-                trayPanel.Dispose();
-                trayPanel = null;
-            }
-            if (trayPanel == null || trayPanel.IsDisposed)
-            {
-                trayPanelDpiScale = Dpi.Scale;
-                trayPanel = new SettingsForm(this, true);
+                trayPanel = new TrayFlyoutWindow(this);
             }
 
             try { RefreshDevices(); }
             catch (COMException) { }
-            trayPanel.RefreshFromContext();
-            trayPanel.ShowNearTray(anchor);
+            trayPanel.ShowNearTray(anchor, targetTab);
         }
 
         private void RefreshOpenWindows()
         {
             if (settingsForm != null && settingsForm.Visible) settingsForm.RefreshFromContext();
-            if (trayPanel != null && trayPanel.Visible) trayPanel.RefreshFromContext();
+            if (trayPanel != null && trayPanel.IsVisible) trayPanel.RefreshFromContext();
         }
 
         private void RefreshOutputSelection()
         {
             if (settingsForm != null && settingsForm.Visible) settingsForm.RefreshCurrentDeviceStateFromContext();
-            if (trayPanel != null && trayPanel.Visible) trayPanel.RefreshCurrentDeviceStateFromContext();
+            if (trayPanel != null && trayPanel.IsVisible) trayPanel.RefreshCurrentDeviceStateFromContext();
         }
 
         public IReadOnlyList<AudioDevice> Devices
@@ -1162,6 +1191,23 @@ namespace AudioTray
             SaveConfig();
         }
 
+        public bool IsMixerAppHidden(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id) || config.HiddenMixerAppIds == null) return false;
+            return config.HiddenMixerAppIds.Contains(id, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public void SetMixerAppHidden(string id, bool hidden)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            if (config.HiddenMixerAppIds == null) config.HiddenMixerAppIds = new List<string>();
+            if (IsMixerAppHidden(id) == hidden) return;
+            if (hidden) config.HiddenMixerAppIds.Add(id);
+            else config.HiddenMixerAppIds.RemoveAll(value => string.Equals(value, id, StringComparison.OrdinalIgnoreCase));
+            SaveConfig();
+            if (trayPanel != null && trayPanel.IsVisible) trayPanel.RefreshFromContext();
+        }
+
         public void SelectInputDevice(string id)
         {
             if (!string.Equals(id, AudioManager.GetDefaultDeviceId(EDataFlow.ECapture), StringComparison.OrdinalIgnoreCase))
@@ -1219,7 +1265,7 @@ namespace AudioTray
             darkMode = next;
             RebuildMenu();
             if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.ApplyTheme();
-            if (trayPanel != null && !trayPanel.IsDisposed) trayPanel.ApplyTheme();
+            if (trayPanel != null && !trayPanel.IsClosed) trayPanel.ApplyTheme();
         }
 
         public bool IsAutoStartEnabled()
@@ -1317,8 +1363,8 @@ namespace AudioTray
         private bool deviceResizePending;
         private bool settingsResizePending;
         private readonly ToolTip trayTips;
-        private static readonly Font DeviceTitleFont = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
-        private static readonly Font RowLabelFont = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+        private static readonly Font DeviceTitleFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
+        private static readonly Font RowLabelFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
         private static Font CreateCompactFont(float dipSize, FontStyle style = FontStyle.Regular)
         {
             return new Font("Microsoft YaHei UI", Dpi.Sf(dipSize), style, GraphicsUnit.Pixel);
@@ -1346,11 +1392,11 @@ namespace AudioTray
             this.context = context;
             this.isTrayPanel = isTrayPanel;
 
-            Text = "AudioTray";
+            Text = "AudioTray 设置";
             Icon = AppIcon.Load();
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(640, 470);
-            Size = new Size(720, 520);
+            MinimumSize = new Size(520, 380);
+            Size = new Size(560, 410);
             if (isTrayPanel)
             {
                 trayTips = new ToolTip();
@@ -1368,7 +1414,7 @@ namespace AudioTray
             }
             BackColor = Color.FromArgb(38, 38, 38);
             ForeColor = Color.FromArgb(245, 245, 245);
-            Font = new Font("Microsoft YaHei UI", isTrayPanel ? 8.5F : 9F, FontStyle.Regular, GraphicsUnit.Point);
+            Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
             DoubleBuffered = true;
             KeyPreview = true;
             KeyDown += HotkeyBoxOnKeyDown;
@@ -1380,8 +1426,8 @@ namespace AudioTray
                 ColumnCount = 1,
                 RowCount = isTrayPanel ? 5 : 3
             };
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, isTrayPanel ? 0 : 76));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, isTrayPanel ? Dpi.S(50) : 54));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, isTrayPanel ? 0 : 72));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, isTrayPanel ? Dpi.S(50) : 0));
             if (isTrayPanel)
             {
                 root.RowStyles.Add(new RowStyle(SizeType.Absolute, Dpi.S(7)));
@@ -1399,19 +1445,19 @@ namespace AudioTray
             {
                 AutoSize = false,
                 Location = new Point(0, 0),
-                Size = new Size(350, 34),
+                Size = new Size(350, 32),
                 Text = "\u58f0\u97f3\u8f93\u51fa",
-                Font = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Regular, GraphicsUnit.Point),
+                Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Regular, GraphicsUnit.Point),
                 ForeColor = Color.FromArgb(245, 245, 245),
                 BackColor = Color.FromArgb(38, 38, 38)
             };
             pageDescriptionLabel = new Label
             {
                 AutoSize = false,
-                Location = new Point(0, 35),
-                Size = new Size(520, 25),
+                Location = new Point(0, 33),
+                Size = new Size(520, 24),
                 Text = "\u52fe\u9009\u8bbe\u5907\u53c2\u4e0e\u5feb\u6377\u5207\u6362",
-                Font = DeviceTitleFont,
+                Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Regular, GraphicsUnit.Point),
                 ForeColor = Color.FromArgb(173, 173, 173),
                 BackColor = Color.FromArgb(38, 38, 38),
                 Tag = "secondary",
@@ -1434,6 +1480,7 @@ namespace AudioTray
             {
                 Dock = DockStyle.Fill,
                 FlyoutStyle = isTrayPanel,
+                Visible = isTrayPanel,
                 Margin = isTrayPanel ? new Padding(Dpi.S(12), Dpi.S(10), Dpi.S(12), Dpi.S(6)) : new Padding(27, 0, 27, 4),
                 BackColor = Color.FromArgb(38, 38, 38),
                 ForeColor = Color.FromArgb(173, 173, 173),
@@ -1579,7 +1626,12 @@ namespace AudioTray
             {
                 editingHotkey = false;
                 RefreshHotkeyText();
-                ActiveControl = deviceList;
+                if (!isTrayPanel)
+                {
+                    SelectTab(SettingsTab);
+                    ShowSelectedPage();
+                }
+                ActiveControl = isTrayPanel ? (Control)deviceList : settingsList;
             };
         }
 
@@ -2257,7 +2309,7 @@ namespace AudioTray
 
             var palette = new ColorPalettePanel(choices, current, dark)
             {
-                Size = new Size(176, 236)
+                Size = new Size(216, 176)
             };
             dropDown.Closed += delegate
             {
@@ -2272,6 +2324,11 @@ namespace AudioTray
             palette.ColorSelected += delegate(object sender, ColorSelectedEventArgs e)
             {
                 dropDown.Close(ToolStripDropDownCloseReason.ItemClicked);
+                if (string.Equals(e.ColorName, ColorPalettePanel.CustomChoiceKey, StringComparison.Ordinal))
+                {
+                    PickCustomColor(deviceId);
+                    return;
+                }
                 context.ApplyDeviceMark(deviceId, e.ColorName);
             };
 
@@ -2288,15 +2345,38 @@ namespace AudioTray
             dropDown.Show(anchor, new Point(anchor.Width - palette.Width, anchor.Height + 6));
         }
 
+        private void PickCustomColor(string deviceId)
+        {
+            using (var dialog = new ColorDialog
+            {
+                FullOpen = true,
+                AnyColor = true,
+                Color = GetDeviceColor(deviceId)
+            })
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    var c = dialog.Color;
+                    var hex = string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
+                    context.ApplyDeviceMark(deviceId, hex);
+                }
+            }
+        }
+
         private static string GetColorDisplayName(string colorName)
         {
             switch (colorName)
             {
                 case "Blue": return "\u84dd\u8272";
+                case "Cyan": return "\u9752\u8272";
+                case "Teal": return "\u84dd\u7eff";
                 case "Green": return "\u7eff\u8272";
-                case "Red": return "\u7ea2\u8272";
                 case "Yellow": return "\u9ec4\u8272";
+                case "Orange": return "\u6a59\u8272";
+                case "Red": return "\u7ea2\u8272";
+                case "Pink": return "\u7c89\u8272";
                 case "Purple": return "\u7d2b\u8272";
+                case "Slate": return "\u94f6\u7070";
                 default: return colorName;
             }
         }
@@ -2320,7 +2400,7 @@ namespace AudioTray
         {
             var mark = GetDeviceMark(deviceId);
             Color color;
-            return mark != null && context.KnownColors.TryGetValue(mark, out color) ? color : Color.FromArgb(120, 120, 120);
+            return context.TryResolveColor(mark, out color) ? color : Color.FromArgb(120, 120, 120);
         }
 
         private static string GuessDeviceKind(string name)
@@ -2495,7 +2575,7 @@ namespace AudioTray
                 BorderStyle = BorderStyle.None,
                 BackColor = Color.FromArgb(44, 44, 44),
                 ForeColor = Color.FromArgb(245, 245, 245),
-                Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point),
+                Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point),
                 Margin = new Padding(0),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(12, 0, 12, 0),
@@ -2515,7 +2595,7 @@ namespace AudioTray
                 BackColor = Color.FromArgb(48, 48, 48),
                 ForeColor = Color.FromArgb(245, 245, 245),
                 Margin = new Padding(0, 5, 4, 5),
-                Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point),
+                Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point),
                 SurfaceColor = Color.FromArgb(48, 48, 48),
                 HoverColor = Color.FromArgb(57, 57, 57),
                 BorderColor = Color.FromArgb(62, 62, 62),
@@ -2859,7 +2939,7 @@ namespace AudioTray
             HoverColor = Color.FromArgb(48, 48, 48);
             TrackColor = Color.FromArgb(43, 43, 43);
             BorderColor = Color.FromArgb(62, 62, 62);
-            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+            Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
 
@@ -3472,44 +3552,26 @@ namespace AudioTray
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            if (Compact)
+            if (hovered || Focused)
             {
-                if (hovered || Focused)
+                var halo = new Rectangle(1, 1, Width - 3, Height - 3);
+                using (var haloBrush = new SolidBrush(HoverColor))
                 {
-                    var halo = new Rectangle(1, 1, Width - 3, Height - 3);
-                    using (var haloBrush = new SolidBrush(HoverColor))
-                    {
-                        e.Graphics.FillEllipse(haloBrush, halo);
-                    }
+                    e.Graphics.FillEllipse(haloBrush, halo);
                 }
-                var dotSize = Dpi.S(9);
-                var dotRect = new Rectangle((Width - dotSize) / 2, (Height - dotSize) / 2, dotSize, dotSize);
-                using (var dotBrush = new SolidBrush(DotColor))
-                {
-                    e.Graphics.FillEllipse(dotBrush, dotRect);
-                }
-                return;
             }
-            var borderColor = BorderColor;
-            var backgroundColor = hovered ? HoverColor : SurfaceColor;
-            var side = Math.Max(8, Math.Min(20, Math.Min(Width, Height) - 14));
-            var swatch = new Rectangle((Width - side) / 2, (Height - side) / 2, side, side);
-            using (var background = new SolidBrush(backgroundColor))
-            using (var border = new Pen(borderColor, 1))
+            var dotSize = Compact ? Dpi.S(9) : Math.Max(12, Math.Min(16, Math.Min(Width, Height) - 18));
+            var dotRect = new Rectangle((Width - dotSize) / 2, (Height - dotSize) / 2, dotSize, dotSize);
             using (var dotBrush = new SolidBrush(DotColor))
-            using (var outer = UiDrawing.RoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), 8))
-            using (var inner = UiDrawing.RoundedRectangle(swatch, 5))
             {
-                e.Graphics.FillPath(background, outer);
-                e.Graphics.DrawPath(border, outer);
-                e.Graphics.FillPath(dotBrush, inner);
+                e.Graphics.FillEllipse(dotBrush, dotRect);
             }
             if (Focused)
             {
                 using (var focus = new Pen(BorderColor, 1))
                 {
                     focus.DashStyle = DashStyle.Dot;
-                    e.Graphics.DrawRectangle(focus, new Rectangle(1, 1, Width - 3, Height - 3));
+                    e.Graphics.DrawEllipse(focus, new Rectangle(2, 2, Width - 5, Height - 5));
                 }
             }
         }
@@ -3547,56 +3609,86 @@ namespace AudioTray
 
     internal sealed class ColorPalettePanel : Control
     {
-        private const int RowHeight = 34;
-        private const int TopPadding = 12;
-        private const int SidePadding = 10;
-        private static readonly Font PaletteFont = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
-        private readonly IList<ColorChoice> choices;
+        internal const string CustomChoiceKey = "__custom__";
+        private const int Columns = 5;
+        private const int CellSize = 36;
+        private const int GridLeft = 18;
+        private const int GridTop = 14;
+        private static readonly Font PaletteFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
+        private readonly IList<ColorChoice> presetChoices;
         private readonly string selectedName;
         private readonly bool dark;
-        private int hoverIndex = -1;
+        private int hoverTarget = -1; // 0..N-1 = preset dot, -2 = clear ("无"), -3 = custom color picker
 
         public event EventHandler<ColorSelectedEventArgs> ColorSelected;
 
         public ColorPalettePanel(IList<ColorChoice> choices, string selectedName, bool dark)
         {
-            this.choices = choices;
+            presetChoices = choices.Where(c => c.Name != null).ToList();
             this.selectedName = selectedName;
             this.dark = dark;
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
             Font = PaletteFont;
-            BackColor = dark ? Color.FromArgb(38, 38, 38) : Color.FromArgb(250, 250, 250);
+            BackColor = dark ? Color.FromArgb(44, 44, 46) : Color.FromArgb(250, 250, 252);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        private Rectangle GetDotCellRect(int index)
+        {
+            var col = index % Columns;
+            var row = index / Columns;
+            return new Rectangle(GridLeft + col * CellSize, GridTop + row * CellSize, CellSize, CellSize);
+        }
+
+        private Rectangle GetActionRect(int actionIndex)
+        {
+            var rows = Math.Max(1, (presetChoices.Count + Columns - 1) / Columns);
+            var top = GridTop + rows * CellSize + 10 + actionIndex * 34;
+            return new Rectangle(10, top, Width - 20, 30);
+        }
+
+        private int HitTest(Point point)
+        {
+            for (var i = 0; i < presetChoices.Count; i++)
+            {
+                if (GetDotCellRect(i).Contains(point)) return i;
+            }
+            if (GetActionRect(0).Contains(point)) return -2;
+            if (GetActionRect(1).Contains(point)) return -3;
+            return -1;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            var nextHover = GetIndexAt(e.Location);
-            if (hoverIndex != nextHover)
+            var next = HitTest(e.Location);
+            if (hoverTarget != next)
             {
-                hoverIndex = nextHover;
+                hoverTarget = next;
                 Invalidate();
             }
-
             base.OnMouseMove(e);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
-            hoverIndex = -1;
+            hoverTarget = -1;
             Invalidate();
             base.OnMouseLeave(e);
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
-            var index = GetIndexAt(e.Location);
-            if (index >= 0 && index < choices.Count && ColorSelected != null)
+            var hit = HitTest(e.Location);
+            if (ColorSelected != null)
             {
-                ColorSelected(this, new ColorSelectedEventArgs(choices[index].Name));
+                if (hit >= 0 && hit < presetChoices.Count)
+                    ColorSelected(this, new ColorSelectedEventArgs(presetChoices[hit].Name));
+                else if (hit == -2)
+                    ColorSelected(this, new ColorSelectedEventArgs(null));
+                else if (hit == -3)
+                    ColorSelected(this, new ColorSelectedEventArgs(CustomChoiceKey));
             }
-
             base.OnMouseClick(e);
         }
 
@@ -3608,12 +3700,12 @@ namespace AudioTray
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var surface = dark ? Color.FromArgb(48, 48, 48) : Color.FromArgb(250, 250, 250);
-            var borderColor = dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(211, 211, 211);
-            var textColor = dark ? Color.FromArgb(245, 245, 245) : Color.FromArgb(32, 32, 32);
-            var mutedText = dark ? Color.FromArgb(173, 173, 173) : Color.FromArgb(103, 103, 103);
-            var hover = dark ? Color.FromArgb(57, 57, 57) : Color.FromArgb(238, 238, 238);
-            var selected = dark ? Color.FromArgb(68, 68, 68) : Color.FromArgb(232, 232, 232);
+            var surface = dark ? Color.FromArgb(44, 44, 46) : Color.FromArgb(250, 250, 252);
+            var borderColor = dark ? Color.FromArgb(64, 64, 68) : Color.FromArgb(214, 214, 220);
+            var textColor = dark ? Color.FromArgb(242, 242, 244) : Color.FromArgb(30, 30, 34);
+            var mutedText = dark ? Color.FromArgb(165, 165, 172) : Color.FromArgb(105, 105, 112);
+            var hover = dark ? Color.FromArgb(58, 58, 62) : Color.FromArgb(236, 236, 240);
+            var ringColor = dark ? Color.FromArgb(230, 230, 235) : Color.FromArgb(45, 45, 50);
 
             using (var path = UiDrawing.RoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), 8))
             using (var brush = new SolidBrush(surface))
@@ -3623,84 +3715,79 @@ namespace AudioTray
                 e.Graphics.DrawPath(border, path);
             }
 
-            for (var i = 0; i < choices.Count; i++)
+            // 5x2 circular swatch grid
+            for (var i = 0; i < presetChoices.Count; i++)
             {
-                var choice = choices[i];
-                var row = GetRowRect(i);
-                var isSelected = string.Equals(choice.Name, selectedName, StringComparison.Ordinal) ||
-                    (choice.Name == null && string.IsNullOrWhiteSpace(selectedName));
-
-                if (isSelected || i == hoverIndex)
+                var choice = presetChoices[i];
+                var cell = GetDotCellRect(i);
+                var isSelected = string.Equals(choice.Name, selectedName, StringComparison.OrdinalIgnoreCase);
+                if (i == hoverTarget)
                 {
-                    using (var rowPath = UiDrawing.RoundedRectangle(row, 6))
-                    using (var rowBrush = new SolidBrush(isSelected ? selected : hover))
-                    {
-                        e.Graphics.FillPath(rowBrush, rowPath);
-                    }
+                    using (var hb = new SolidBrush(hover))
+                        e.Graphics.FillEllipse(hb, Rectangle.Inflate(cell, -3, -3));
                 }
-
-                DrawSwatch(e.Graphics, choice, row, isSelected, borderColor, textColor);
-
-                var labelRect = new Rectangle(row.Left + 38, row.Top, row.Width - 70, row.Height);
-                TextRenderer.DrawText(
-                    e.Graphics,
-                    choice.DisplayName,
-                    Font,
-                    labelRect,
-                    choice.Name == null ? mutedText : textColor,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
+                var dotRect = new Rectangle(cell.Left + (cell.Width - 20) / 2, cell.Top + (cell.Height - 20) / 2, 20, 20);
+                using (var dotBrush = new SolidBrush(choice.Color))
+                {
+                    e.Graphics.FillEllipse(dotBrush, dotRect);
+                }
                 if (isSelected)
                 {
-                    using (var pen = new Pen(textColor, 2))
-                    {
-                        var x = row.Right - 24;
-                        var y = row.Top + 15;
-                        e.Graphics.DrawLines(pen, new[]
-                        {
-                            new Point(x, y + 4),
-                            new Point(x + 4, y + 8),
-                            new Point(x + 12, y)
-                        });
-                    }
+                    using (var rp = new Pen(ringColor, 1.8f))
+                        e.Graphics.DrawEllipse(rp, Rectangle.Inflate(dotRect, 3, 3));
                 }
             }
-        }
 
-        private void DrawSwatch(Graphics graphics, ColorChoice choice, Rectangle row, bool selected, Color borderColor, Color textColor)
-        {
-            var swatch = new Rectangle(row.Left + 12, row.Top + 8, 18, 18);
-            if (choice.Name == null)
+            var dividerY = GetActionRect(0).Top - 6;
+            using (var sep = new Pen(borderColor, 1))
+                e.Graphics.DrawLine(sep, 12, dividerY, Width - 12, dividerY);
+
+            // Action 0: 无颜色
+            var clearRect = GetActionRect(0);
+            var clearSelected = string.IsNullOrWhiteSpace(selectedName);
+            if (hoverTarget == -2 || clearSelected)
             {
-                using (var pen = new Pen(selected ? textColor : choice.Color, 2))
+                using (var p = UiDrawing.RoundedRectangle(clearRect, 6))
+                using (var b = new SolidBrush(hover)) e.Graphics.FillPath(b, p);
+            }
+            var clearIcon = new Rectangle(clearRect.Left + 10, clearRect.Top + 8, 14, 14);
+            using (var pen = new Pen(mutedText, 1.5f))
+            {
+                e.Graphics.DrawEllipse(pen, clearIcon);
+                e.Graphics.DrawLine(pen, clearIcon.Left + 3, clearIcon.Bottom - 3, clearIcon.Right - 3, clearIcon.Top + 3);
+            }
+            TextRenderer.DrawText(e.Graphics, "无颜色标记", Font, new Rectangle(clearRect.Left + 32, clearRect.Top, clearRect.Width - 36, clearRect.Height), mutedText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+
+            // Action 1: 自定义颜色…
+            var customRect = GetActionRect(1);
+            var isCustom = !string.IsNullOrWhiteSpace(selectedName) && selectedName.StartsWith("#", StringComparison.Ordinal);
+            if (hoverTarget == -3 || isCustom)
+            {
+                using (var p = UiDrawing.RoundedRectangle(customRect, 6))
+                using (var b = new SolidBrush(hover)) e.Graphics.FillPath(b, p);
+            }
+            var customIcon = new Rectangle(customRect.Left + 10, customRect.Top + 8, 14, 14);
+            if (isCustom)
+            {
+                try
                 {
-                    graphics.DrawEllipse(pen, swatch);
-                    graphics.DrawLine(pen, swatch.Left + 5, swatch.Bottom - 5, swatch.Right - 5, swatch.Top + 5);
+                    using (var cb = new SolidBrush(ColorTranslator.FromHtml(selectedName)))
+                        e.Graphics.FillEllipse(cb, customIcon);
                 }
-                return;
+                catch { }
             }
-
-            using (var brush = new SolidBrush(choice.Color))
-            using (var path = UiDrawing.RoundedRectangle(swatch, 5))
+            else
             {
-                graphics.FillPath(brush, path);
+                using (var p1 = new SolidBrush(Color.FromArgb(59, 130, 246)))
+                using (var p2 = new SolidBrush(Color.FromArgb(236, 72, 153)))
+                using (var p3 = new SolidBrush(Color.FromArgb(34, 197, 94)))
+                {
+                    e.Graphics.FillPie(p1, customIcon, 0, 120);
+                    e.Graphics.FillPie(p2, customIcon, 120, 120);
+                    e.Graphics.FillPie(p3, customIcon, 240, 120);
+                }
             }
-        }
-
-        private int GetIndexAt(Point point)
-        {
-            var index = (point.Y - TopPadding) / RowHeight;
-            if (point.X < SidePadding || point.X > Width - SidePadding || index < 0 || index >= choices.Count)
-            {
-                return -1;
-            }
-
-            return index;
-        }
-
-        private Rectangle GetRowRect(int index)
-        {
-            return new Rectangle(SidePadding, TopPadding + index * RowHeight, Width - SidePadding * 2, RowHeight - 3);
+            TextRenderer.DrawText(e.Graphics, isCustom ? "自定义颜色 (" + selectedName + ")" : "自定义颜色…", Font, new Rectangle(customRect.Left + 32, customRect.Top, customRect.Width - 36, customRect.Height), textColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
     }
 

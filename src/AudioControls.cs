@@ -280,76 +280,58 @@ namespace AudioTray
 
         private static void ScanSessions(SessionVisitor visitor)
         {
+            var defaultRenderId = AudioManager.GetDefaultDeviceId(EDataFlow.ERender);
+            if (string.IsNullOrEmpty(defaultRenderId)) return;
+
             IMMDeviceEnumerator enumerator = null;
-            IMMDeviceCollection devices = null;
+            IMMDevice device = null;
+            object managerObject = null;
+            ITraySessionEnumerator sessions = null;
             try
             {
                 enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-                Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(EDataFlow.ERender, DeviceState.Active, out devices));
-                uint count;
-                Marshal.ThrowExceptionForHR(devices.GetCount(out count));
-                for (uint i = 0; i < count; i++)
+                Marshal.ThrowExceptionForHR(enumerator.GetDevice(defaultRenderId, out device));
+                string deviceId;
+                Marshal.ThrowExceptionForHR(device.GetId(out deviceId));
+                var iid = typeof(ITraySessionManager2).GUID;
+                Marshal.ThrowExceptionForHR(device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out managerObject));
+                var manager = (ITraySessionManager2)managerObject;
+                Marshal.ThrowExceptionForHR(manager.GetSessionEnumerator(out sessions));
+                int sessionCount;
+                Marshal.ThrowExceptionForHR(sessions.GetCount(out sessionCount));
+                for (int j = 0; j < sessionCount; j++)
                 {
-                    IMMDevice device = null;
-                    object managerObject = null;
-                    ITraySessionEnumerator sessions = null;
+                    object session = null;
                     try
                     {
-                        Marshal.ThrowExceptionForHR(devices.Item(i, out device));
-                        string deviceId;
-                        Marshal.ThrowExceptionForHR(device.GetId(out deviceId));
-                        var iid = typeof(ITraySessionManager2).GUID;
-                        Marshal.ThrowExceptionForHR(device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out managerObject));
-                        var manager = (ITraySessionManager2)managerObject;
-                        Marshal.ThrowExceptionForHR(manager.GetSessionEnumerator(out sessions));
-                        int sessionCount;
-                        Marshal.ThrowExceptionForHR(sessions.GetCount(out sessionCount));
-                        for (int j = 0; j < sessionCount; j++)
+                        Marshal.ThrowExceptionForHR(sessions.GetSession(j, out session));
+                        var control = (ITraySessionControl2)session;
+                        int state;
+                        Marshal.ThrowExceptionForHR(control.GetState(out state));
+                        if (state != 0 && state != 1) continue;
+                        string id, name;
+                        if (control.IsSystemSoundsSession() == 0)
                         {
-                            object session = null;
-                            try
-                            {
-                                Marshal.ThrowExceptionForHR(sessions.GetSession(j, out session));
-                                var control = (ITraySessionControl2)session;
-                                int state;
-                                Marshal.ThrowExceptionForHR(control.GetState(out state));
-                                if (state != 0 && state != 1) continue;
-                                string id, name;
-                                if (control.IsSystemSoundsSession() == 0)
-                                {
-                                    id = "system";
-                                    name = "系统声音";
-                                }
-                                else
-                                {
-                                    uint pid;
-                                    int hr = control.GetProcessId(out pid);
-                                    Marshal.ThrowExceptionForHR(hr);
-                                    if (hr != 0)
-                                    {
-                                        string instance;
-                                        Marshal.ThrowExceptionForHR(control.GetSessionInstanceIdentifier(out instance));
-                                        id = "session:" + deviceId + ":" + instance;
-                                        name = "跨进程音频会话";
-                                    }
-                                    else
-                                    {
-                                        GetProcessIdentity(pid, out id, out name);
-                                    }
-                                }
-                                visitor(id, name, (ITraySimpleAudioVolume)session);
-                            }
-                            catch (COMException) { } // Stale or inaccessible session.
-                            catch (InvalidCastException) { }
-                            finally { Release(session); }
+                            continue;
                         }
+                        else
+                        {
+                            uint pid;
+                            int hr = control.GetProcessId(out pid);
+                            Marshal.ThrowExceptionForHR(hr);
+                            if (hr != 0) continue;
+                            GetProcessIdentity(pid, out id, out name);
+                        }
+                        visitor(id, name, (ITraySimpleAudioVolume)session);
                     }
-                    catch (COMException) { } // Endpoint removed or unavailable.
+                    catch (COMException) { } // Stale or inaccessible session.
                     catch (InvalidCastException) { }
-                    finally { Release(sessions); Release(managerObject); Release(device); }
+                    finally { Release(session); }
                 }
             }
-            finally { Release(devices); Release(enumerator); }
+            catch (COMException) { } // Endpoint removed or unavailable.
+            catch (InvalidCastException) { }
+            finally { Release(sessions); Release(managerObject); Release(device); Release(enumerator); }
         }
 
         private static void GetProcessIdentity(uint pid, out string id, out string name)
