@@ -16,7 +16,7 @@ AudioTray 是一个轻量级 Windows 系统托盘音频管理与快速切换工�
 
 | 托盘图标 | 颜色选择 |
 | :---: | :---: |
-| ![托盘图标](docs/images/tray-icon.png) | ![颜色选择](docs/images/color-menu.png) |
+| ![托盘图标](docs/images/tray-icon.png) | ![颜色选择](docs/images/color-picker.png) |
 
 ## 核心功能
 
