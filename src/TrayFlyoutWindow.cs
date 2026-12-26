@@ -129,7 +129,9 @@ namespace AudioTray
                 Content = listStack,
                 Background = MediaBrushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Padding = new Thickness(0)
+                Padding = new Thickness(0),
+                Focusable = false,
+                FocusVisualStyle = null
             };
             listScroller.Resources.Add(typeof(ScrollBar), CreateSlimScrollBarStyle());
             Grid.SetRow(listScroller, 3);
@@ -391,7 +393,7 @@ namespace AudioTray
                 var tabIndex = i;
                 var active = tabIndex == selectedTab;
                 var normalBg = active
-                    ? Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0xD8, 0xFF, 0xFF, 0xFF))
+                    ? Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x99, 0xFF, 0xFF, 0xFF))
                     : MediaBrushes.Transparent;
                 var hoverBg = Brush(dark ? MediaColor.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x12, 0x00, 0x00, 0x00));
                 var borderBrush = active
@@ -512,8 +514,8 @@ namespace AudioTray
 
             var normalBg = highlighted
                 ? Brush(dark ? MediaColor.FromArgb(0x2E, 0x4F, 0xB3, 0xBF) : MediaColor.FromArgb(0x24, 0x38, 0x95, 0xA3))
-                : Brush(dark ? MediaColor.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0xAA, 0xFF, 0xFF, 0xFF));
-            var hoverBg = Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+                : Brush(dark ? MediaColor.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+            var hoverBg = Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
             var borderBrush = highlighted
                 ? Brush(dark ? MediaColor.FromArgb(0x55, 0x4F, 0xB3, 0xBF) : MediaColor.FromArgb(0x55, 0x38, 0x95, 0xA3))
                 : Brush(dark ? MediaColor.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x1A, 0x00, 0x00, 0x00));
@@ -2335,8 +2337,10 @@ namespace AudioTray
             DwmExtendFrameIntoClientArea(handle, ref margins);
 
             var clamped = Math.Max(5, Math.Min(98, opacityPercent));
-            var alpha = (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 255.0)));
-            var tint = (alpha << 24) | (dark ? 0x001E1E20u : 0x00FAF8F8u);
+            var alpha = dark
+                ? (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 255.0)))
+                : (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 110.0)));
+            var tint = (alpha << 24) | (dark ? 0x001E1E20u : 0x00F2F2F5u);
 
             var accent = new ACCENT_POLICY
             {

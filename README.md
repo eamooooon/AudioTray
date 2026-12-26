@@ -6,11 +6,9 @@ AudioTray 是一个轻量级 Windows 系统托盘音频管理与快速切换工�
 
 ## 界面预览
 
-### 托盘左键面板（浅色 / 深色）
+### 托盘左键毛玻璃面板
 
-| 输出设备与音量（浅色） | 应用混音器（深色） |
-| :---: | :---: |
-| ![左键面板浅色](docs/images/flyout-light.png) | ![左键面板深色](docs/images/flyout-dark.png) |
+![托盘左键毛玻璃面板](docs/images/flyout-dark.png)
 
 ### 托盘图标与颜色标记
 
