@@ -377,6 +377,9 @@ namespace AudioTray
 
         private void ApplyPaletteColors()
         {
+            rootGrid.Background = dark
+                ? MediaBrushes.Transparent
+                : Brush(MediaColor.FromArgb(0x1A, 0xFA, 0xF8, 0xF8));
             switcherBorder.Background = Brush(dark ? MediaColor.FromArgb(0x38, 0x00, 0x00, 0x00) : MediaColor.FromArgb(0x12, 0x00, 0x00, 0x00));
             switcherBorder.BorderBrush = Brush(dark ? MediaColor.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x16, 0x00, 0x00, 0x00));
             var sep = Brush(dark ? MediaColor.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x18, 0x00, 0x00, 0x00));
@@ -1158,7 +1161,6 @@ namespace AudioTray
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
 
             // Checkbox tile for hotkey cycle
             var checkedState = isChecked;
@@ -1249,22 +1251,6 @@ namespace AudioTray
                 };
                 Grid.SetColumn(dotBtn, 2);
                 grid.Children.Add(dotBtn);
-            }
-
-            if (isCurrent)
-            {
-                var check = new TextBlock
-                {
-                    Text = "\uE73E",
-                    FontFamily = new MediaFontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = Brush(AccentColor),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                Grid.SetColumn(check, 3);
-                grid.Children.Add(check);
             }
 
             var rowBorder = new Border
@@ -2267,6 +2253,9 @@ namespace AudioTray
                 root.LayoutTransform = Transform.Identity;
             }
 
+            root.Background = dark
+                ? MediaBrushes.Transparent
+                : new SolidColorBrush(MediaColor.FromArgb(0x1A, 0xFA, 0xF8, 0xF8));
             var handle = new WindowInteropHelper(this).Handle;
             AcrylicChrome.HideFromAltTab(handle);
             AcrylicChrome.ApplyAcrylic(handle, dark, opacityPercent);
@@ -2299,6 +2288,7 @@ namespace AudioTray
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWCP_ROUND = 2;
         private const int WCA_ACCENT_POLICY = 19;
+        private const int ACCENT_ENABLE_BLURBEHIND = 3;
         private const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
         private const int GWL_EXSTYLE = -20;
         private const long WS_EX_TOOLWINDOW = 0x00000080;
@@ -2337,18 +2327,22 @@ namespace AudioTray
             DwmExtendFrameIntoClientArea(handle, ref margins);
 
             var clamped = Math.Max(5, Math.Min(98, opacityPercent));
-            var alpha = dark
-                ? (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 255.0)))
-                : (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 110.0)));
-            var tint = (alpha << 24) | (dark ? 0x001E1E20u : 0x00F2F2F5u);
-
-            var accent = new ACCENT_POLICY
-            {
-                AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
-                AccentFlags = 2,
-                GradientColor = tint,
-                AnimationId = 0
-            };
+            var alpha = (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 255.0)));
+            var accent = dark
+                ? new ACCENT_POLICY
+                {
+                    AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
+                    AccentFlags = 2,
+                    GradientColor = (alpha << 24) | 0x001E1E20u,
+                    AnimationId = 0
+                }
+                : new ACCENT_POLICY
+                {
+                    AccentState = ACCENT_ENABLE_BLURBEHIND,
+                    AccentFlags = 0,
+                    GradientColor = 0,
+                    AnimationId = 0
+                };
             var size = Marshal.SizeOf(typeof(ACCENT_POLICY));
             var ptr = Marshal.AllocHGlobal(size);
             try
