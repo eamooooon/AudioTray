@@ -379,7 +379,7 @@ namespace AudioTray
         {
             rootGrid.Background = dark
                 ? MediaBrushes.Transparent
-                : Brush(MediaColor.FromArgb(0xB3, 0xFA, 0xFA, 0xFC));
+                : Brush(MediaColor.FromArgb(0xBF, 0xFA, 0xFA, 0xFC));
             switcherBorder.Background = Brush(dark ? MediaColor.FromArgb(0x38, 0x00, 0x00, 0x00) : MediaColor.FromArgb(0x12, 0x00, 0x00, 0x00));
             switcherBorder.BorderBrush = Brush(dark ? MediaColor.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x16, 0x00, 0x00, 0x00));
             var sep = Brush(dark ? MediaColor.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x18, 0x00, 0x00, 0x00));
@@ -2255,7 +2255,7 @@ namespace AudioTray
 
             root.Background = dark
                 ? MediaBrushes.Transparent
-                : new SolidColorBrush(MediaColor.FromArgb(0xB3, 0xFA, 0xFA, 0xFC));
+                : new SolidColorBrush(MediaColor.FromArgb(0xBF, 0xFA, 0xFA, 0xFC));
             var handle = new WindowInteropHelper(this).Handle;
             AcrylicChrome.HideFromAltTab(handle);
             AcrylicChrome.ApplyAcrylic(handle, dark, opacityPercent);
