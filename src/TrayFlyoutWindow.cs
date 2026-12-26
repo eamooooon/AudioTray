@@ -377,9 +377,7 @@ namespace AudioTray
 
         private void ApplyPaletteColors()
         {
-            rootGrid.Background = dark
-                ? MediaBrushes.Transparent
-                : Brush(MediaColor.FromArgb(0xBF, 0xFA, 0xFA, 0xFC));
+            rootGrid.Background = MediaBrushes.Transparent;
             switcherBorder.Background = Brush(dark ? MediaColor.FromArgb(0x38, 0x00, 0x00, 0x00) : MediaColor.FromArgb(0x12, 0x00, 0x00, 0x00));
             switcherBorder.BorderBrush = Brush(dark ? MediaColor.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x16, 0x00, 0x00, 0x00));
             var sep = Brush(dark ? MediaColor.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x18, 0x00, 0x00, 0x00));
@@ -2253,9 +2251,7 @@ namespace AudioTray
                 root.LayoutTransform = Transform.Identity;
             }
 
-            root.Background = dark
-                ? MediaBrushes.Transparent
-                : new SolidColorBrush(MediaColor.FromArgb(0xBF, 0xFA, 0xFA, 0xFC));
+            root.Background = MediaBrushes.Transparent;
             var handle = new WindowInteropHelper(this).Handle;
             AcrylicChrome.HideFromAltTab(handle);
             AcrylicChrome.ApplyAcrylic(handle, dark, opacityPercent);
@@ -2328,21 +2324,14 @@ namespace AudioTray
 
             var clamped = Math.Max(5, Math.Min(98, opacityPercent));
             var alpha = (uint)Math.Max(1, Math.Min(255, (int)Math.Round(clamped / 100.0 * 255.0)));
-            var accent = dark
-                ? new ACCENT_POLICY
-                {
-                    AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
-                    AccentFlags = 2,
-                    GradientColor = (alpha << 24) | 0x001E1E20u,
-                    AnimationId = 0
-                }
-                : new ACCENT_POLICY
-                {
-                    AccentState = ACCENT_ENABLE_BLURBEHIND,
-                    AccentFlags = 0,
-                    GradientColor = 0,
-                    AnimationId = 0
-                };
+            var tint = (alpha << 24) | (dark ? 0x001E1E20u : 0x00FAF8F8u);
+            var accent = new ACCENT_POLICY
+            {
+                AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
+                AccentFlags = 2,
+                GradientColor = tint,
+                AnimationId = 0
+            };
             var size = Marshal.SizeOf(typeof(ACCENT_POLICY));
             var ptr = Marshal.AllocHGlobal(size);
             try
