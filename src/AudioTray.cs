@@ -532,9 +532,10 @@ namespace AudioTray
             inputHotkeyWindow = new HotkeyWindow(config.InputHotkeyModifiers, config.InputHotkeyKey);
             inputHotkeyWindow.HotkeyPressed += delegate { SwitchNextInputDevice(); };
 
-            timer = new Timer { Interval = 2000 };
+            timer = new Timer { Interval = 1000 };
             timer.Tick += delegate { RefreshTick(); };
             timer.Start();
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
             RefreshDevices();
             RebuildMenu();
@@ -570,6 +571,7 @@ namespace AudioTray
         {
             if (disposing)
             {
+                SystemEvents.PowerModeChanged -= OnPowerModeChanged;
                 timer.Stop();
                 timer.Dispose();
                 hotkeyWindow.Dispose();
@@ -666,25 +668,56 @@ namespace AudioTray
             }
         }
 
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode != PowerModes.Resume) return;
+            currentIconKey = null;
+            try { RefreshAll(); }
+            catch { }
+        }
+
         private void RefreshTick()
         {
-            ApplyCurrentTheme();
+            try { ApplyCurrentTheme(); }
+            catch { }
+
+            var oldId = currentDeviceId;
+            var oldDevices = devices;
             try
             {
-                var oldId = currentDeviceId;
-                var oldDevices = devices;
                 RefreshDevices();
+            }
+            catch
+            {
+                SetNotifyText("AudioTray: \u65e0\u6cd5\u8bfb\u53d6\u97f3\u9891\u8bbe\u5907");
+                return;
+            }
+
+            try
+            {
                 if (!oldDevices.Select(device => device.Id).SequenceEqual(devices.Select(device => device.Id)) ||
                     !oldDevices.Select(device => device.Name).SequenceEqual(devices.Select(device => device.Name)))
                     RefreshOpenWindows();
                 else if (!string.Equals(oldId, currentDeviceId, StringComparison.Ordinal))
                     RefreshOutputSelection();
+            }
+            catch { }
+
+            try
+            {
                 UpdateTrayIcon();
             }
-            catch
+            catch { }
+        }
+
+        public void SyncTrayIcon()
+        {
+            try
             {
-                SetNotifyText("AudioTray: \u65e0\u6cd5\u8bfb\u53d6\u97f3\u9891\u8bbe\u5907");
+                currentDeviceId = AudioManager.GetDefaultRenderDeviceId();
+                UpdateTrayIcon();
             }
+            catch { }
         }
 
         private void RefreshDevices()
@@ -1107,7 +1140,11 @@ namespace AudioTray
                 trayPanel = new TrayFlyoutWindow(this);
             }
 
-            try { RefreshDevices(); }
+            try
+            {
+                RefreshDevices();
+                UpdateTrayIcon();
+            }
             catch (COMException) { }
             trayPanel.ShowNearTray(anchor, targetTab);
         }

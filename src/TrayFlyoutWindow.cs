@@ -856,6 +856,7 @@ namespace AudioTray
                     if (id == null) return;
                     try { AudioControls.SetOutputVolume(id, newVal); }
                     catch (COMException) { }
+                    context.SyncTrayIcon();
                 },
                 delegate(bool nextMute)
                 {
@@ -863,6 +864,7 @@ namespace AudioTray
                     if (id == null) return;
                     try { AudioControls.SetOutputMute(id, nextMute); }
                     catch (COMException) { }
+                    context.SyncTrayIcon();
                     RefreshActiveTab(false);
                 });
             masterHost.Children.Add(activeMasterBar);
