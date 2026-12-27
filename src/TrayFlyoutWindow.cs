@@ -141,7 +141,7 @@ namespace AudioTray
             Grid.SetRow(bottomSeparator, 4);
             rootGrid.Children.Add(bottomSeparator);
 
-            footerGrid = new UniformGrid { Columns = 2, Rows = 1, Margin = new Thickness(12, 0, 12, 10) };
+            footerGrid = new UniformGrid { Columns = 2, Rows = 1, Margin = new Thickness(12, 0, 12, 18) };
             Grid.SetRow(footerGrid, 5);
             rootGrid.Children.Add(footerGrid);
 
