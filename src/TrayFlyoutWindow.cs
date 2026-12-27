@@ -935,11 +935,12 @@ namespace AudioTray
             {
                 var dev = item;
                 var inCycle = context.IsInputCycleDevice(dev.Id);
+                var dotColor = ToMediaColor(GetDeviceColor(dev.Id, dev.Name));
                 listStack.Children.Add(CreateDeviceRow(
                     dev.Name,
                     dev.IsDefault,
                     inCycle,
-                    null,
+                    dotColor,
                     delegate
                     {
                         try { context.SelectInputDevice(dev.Id); }
@@ -951,7 +952,7 @@ namespace AudioTray
                         try { context.ToggleInputCycleDevice(dev.Id, chk); }
                         catch (COMException) { }
                     },
-                    null));
+                    delegate(FrameworkElement anchor) { ShowColorPopup(anchor, dev.Id, dev.Name); }));
             }
         }
 
@@ -1272,9 +1273,9 @@ namespace AudioTray
             return rowBorder;
         }
 
-        private void ShowColorPopup(FrameworkElement anchor, string deviceId)
+        private void ShowColorPopup(FrameworkElement anchor, string deviceId, string deviceName = null)
         {
-            var currentMark = GetDeviceMark(deviceId);
+            var currentMark = GetDeviceMark(deviceId, deviceName);
             var screenPt = anchor.PointToScreen(new MediaPoint(anchor.ActualWidth / 2.0, anchor.ActualHeight));
             var physAnchor = new System.Drawing.Point((int)Math.Round(screenPt.X), (int)Math.Round(screenPt.Y));
 
@@ -1317,7 +1318,7 @@ namespace AudioTray
                 {
                     e.Handled = true;
                     colorWindow.Hide();
-                    context.ApplyDeviceMark(deviceId, colorKey);
+                    context.ApplyDeviceMark(deviceId, colorKey, deviceName);
                     RefreshActiveTab(false);
                     Activate();
                 };
@@ -1341,7 +1342,7 @@ namespace AudioTray
                 delegate
                 {
                     colorWindow.Hide();
-                    context.ApplyDeviceMark(deviceId, null);
+                    context.ApplyDeviceMark(deviceId, null, deviceName);
                     RefreshActiveTab(false);
                     Activate();
                 }));
@@ -1355,7 +1356,7 @@ namespace AudioTray
                 hoverBg,
                 delegate
                 {
-                    ShowInlineHsvPicker(deviceId, physAnchor);
+                    ShowInlineHsvPicker(deviceId, deviceName, physAnchor);
                 }));
 
             colorWindow.ShowAcrylic(stack, physAnchor, dark, AcrylicOpacityPercent, delegate
@@ -1364,15 +1365,15 @@ namespace AudioTray
             });
         }
 
-        private void ShowInlineHsvPicker(string deviceId, System.Drawing.Point physAnchor)
+        private void ShowInlineHsvPicker(string deviceId, string deviceName, System.Drawing.Point physAnchor)
         {
-            var initial = ToMediaColor(GetDeviceColor(deviceId));
+            var initial = ToMediaColor(GetDeviceColor(deviceId, deviceName));
             var host = new StackPanel { Margin = new Thickness(6) };
             var picker = new ModernHsvColorPicker(initial, dark, delegate(MediaColor picked)
             {
                 colorWindow.Hide();
                 var hex = string.Format("#{0:X2}{1:X2}{2:X2}", picked.R, picked.G, picked.B);
-                context.ApplyDeviceMark(deviceId, hex);
+                context.ApplyDeviceMark(deviceId, hex, deviceName);
                 RefreshActiveTab(false);
                 Activate();
             }, delegate
@@ -1446,23 +1447,28 @@ namespace AudioTray
             };
         }
 
-        private string GetDeviceMark(string deviceId)
+        private string GetDeviceMark(string deviceId, string fallbackName = null)
         {
-            var mark = context.Config.Marks.FirstOrDefault(m => string.Equals(m.DeviceId, deviceId, StringComparison.Ordinal));
+            var mark = context.Config.Marks.FirstOrDefault(m => string.Equals(m.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
             if (mark == null)
             {
-                var device = context.Devices.FirstOrDefault(d => string.Equals(d.Id, deviceId, StringComparison.Ordinal));
-                if (device != null)
+                var name = fallbackName;
+                if (string.IsNullOrWhiteSpace(name))
                 {
-                    mark = context.Config.Marks.FirstOrDefault(m => string.Equals(m.DeviceName, device.Name, StringComparison.Ordinal));
+                    var device = context.Devices.FirstOrDefault(d => string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+                    if (device != null) name = device.Name;
+                }
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    mark = context.Config.Marks.FirstOrDefault(m => string.Equals(m.DeviceName, name, StringComparison.Ordinal));
                 }
             }
             return mark == null ? null : mark.ColorName;
         }
 
-        private System.Drawing.Color GetDeviceColor(string deviceId)
+        private System.Drawing.Color GetDeviceColor(string deviceId, string fallbackName = null)
         {
-            var mark = GetDeviceMark(deviceId);
+            var mark = GetDeviceMark(deviceId, fallbackName);
             System.Drawing.Color color;
             return context.TryResolveColor(mark, out color) ? color : System.Drawing.Color.FromArgb(132, 132, 138);
         }

@@ -881,11 +881,12 @@ namespace AudioTray
             RefreshOpenWindows();
         }
 
-        private void SetDeviceMark(string deviceId, string colorName)
+        private void SetDeviceMark(string deviceId, string colorName, string fallbackName = null)
         {
             var deviceName = GetKnownDeviceName(deviceId);
+            if (string.IsNullOrWhiteSpace(deviceName)) deviceName = fallbackName;
             config.Marks.RemoveAll(mark =>
-                string.Equals(mark.DeviceId, deviceId, StringComparison.Ordinal) ||
+                string.Equals(mark.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase) ||
                 (!string.IsNullOrWhiteSpace(deviceName) && string.Equals(mark.DeviceName, deviceName, StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(colorName))
             {
@@ -989,13 +990,28 @@ namespace AudioTray
             return TryResolveColor(mark, out color) ? color : Color.FromArgb(107, 114, 128);
         }
 
+        private bool TryGetCurrentInputColor(out Color color)
+        {
+            color = Color.Empty;
+            string inputId = null;
+            try { inputId = AudioManager.GetDefaultDeviceId(EDataFlow.ECapture); }
+            catch { }
+            if (string.IsNullOrWhiteSpace(inputId)) return false;
+            var mark = config.Marks.FirstOrDefault(m => string.Equals(m.DeviceId, inputId, StringComparison.OrdinalIgnoreCase));
+            return mark != null && TryResolveColor(mark.ColorName, out color);
+        }
+
         private void UpdateTrayIcon()
         {
             var volume = SafeGetVolume();
             var muted = SafeGetMute();
             var volumePercent = Math.Max(0, Math.Min(99, (int)Math.Round(volume * 100)));
             var color = GetCurrentColor();
-            var nextIconKey = string.Format("{0}-{1}-{2}-{3}-{4}-{5}", color.R, color.G, color.B, color.A, volumePercent, muted);
+            Color inputColor;
+            var hasInputColor = TryGetCurrentInputColor(out inputColor);
+            var nextIconKey = string.Format("{0}-{1}-{2}-{3}-{4}-{5}-{6}-{7}-{8}-{9}",
+                color.R, color.G, color.B, color.A, volumePercent, muted,
+                hasInputColor, inputColor.R, inputColor.G, inputColor.B);
 
             if (!string.Equals(currentIconKey, nextIconKey, StringComparison.Ordinal))
             {
@@ -1003,9 +1019,9 @@ namespace AudioTray
                 var oldBitmap = currentBitmap;
                 var oldHandle = currentIconHandle;
 
-                var nextBitmap = new Bitmap(32, 32);
+                var nextBitmap = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 var foregroundColor = GetReadableForegroundColor(color);
-                var shadowColor = foregroundColor == Color.White ? Color.FromArgb(150, 0, 0, 0) : Color.FromArgb(120, 255, 255, 255);
+                var shadowColor = foregroundColor == Color.White ? Color.FromArgb(145, 0, 0, 0) : Color.FromArgb(115, 255, 255, 255);
                 using (var graphics = Graphics.FromImage(nextBitmap))
                 using (var backgroundPath = UiDrawing.RoundedRectangle(new Rectangle(1, 1, 30, 30), 7))
                 using (var backgroundBrush = new SolidBrush(color))
@@ -1013,27 +1029,61 @@ namespace AudioTray
                 using (var shadowBrush = new SolidBrush(shadowColor))
                 using (var muteShadowPen = new Pen(shadowColor, 3))
                 using (var mutePen = new Pen(foregroundColor, 3))
-                using (var font = new Font("Segoe UI", volumePercent >= 10 ? 21F : 25F, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
                     graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     graphics.Clear(Color.Transparent);
                     graphics.FillPath(backgroundBrush, backgroundPath);
 
                     if (muted)
                     {
-                        graphics.DrawEllipse(muteShadowPen, 8, 7, 16, 16);
-                        graphics.DrawLine(muteShadowPen, 10, 23, 25, 8);
-                        graphics.DrawEllipse(mutePen, 7, 6, 16, 16);
-                        graphics.DrawLine(mutePen, 9, 22, 24, 7);
+                        graphics.DrawEllipse(muteShadowPen, 8.5f, 8.5f, 15f, 15f);
+                        graphics.DrawLine(muteShadowPen, 10.5f, 23.5f, 23.5f, 10.5f);
+                        graphics.DrawEllipse(mutePen, 8f, 8f, 15f, 15f);
+                        graphics.DrawLine(mutePen, 10f, 23f, 23f, 10f);
                     }
                     else
                     {
-                        var textRect = new RectangleF(-1, 1, 32, 29);
                         var displayText = volumePercent.ToString();
-                        graphics.DrawString(displayText, font, shadowBrush, new RectangleF(0, 2, 32, 29), format);
-                        graphics.DrawString(displayText, font, textBrush, textRect, format);
+                        var emSize = volumePercent >= 10 ? 19.5f : 22.5f;
+                        using (var family = new FontFamily("Segoe UI"))
+                        using (var glyphPath = new GraphicsPath())
+                        using (var format = StringFormat.GenericTypographic)
+                        {
+                            glyphPath.AddString(displayText, family, (int)FontStyle.Bold, emSize, PointF.Empty, format);
+                            var bounds = glyphPath.GetBounds();
+                            if (bounds.Width > 0 && bounds.Height > 0)
+                            {
+                                var dx = (32f - bounds.Width) / 2f - bounds.Left;
+                                var dy = (32f - bounds.Height) / 2f - bounds.Top;
+                                using (var shadowMatrix = new Matrix(1, 0, 0, 1, dx + 0.8f, dy + 1.0f))
+                                using (var shadowPath = (GraphicsPath)glyphPath.Clone())
+                                {
+                                    shadowPath.Transform(shadowMatrix);
+                                    graphics.FillPath(shadowBrush, shadowPath);
+                                }
+                                using (var textMatrix = new Matrix(1, 0, 0, 1, dx, dy))
+                                {
+                                    glyphPath.Transform(textMatrix);
+                                    graphics.FillPath(textBrush, glyphPath);
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom-right input device color badge with crisp thin border separating output & input colors
+                    if (hasInputColor)
+                    {
+                        var badgeRect = new RectangleF(20.5f, 20.5f, 9.5f, 9.5f);
+                        var sepColor = foregroundColor == Color.White
+                            ? Color.FromArgb(245, 255, 255, 255)
+                            : Color.FromArgb(225, 28, 28, 32);
+                        using (var badgeBrush = new SolidBrush(inputColor))
+                        using (var borderPen = new Pen(sepColor, 1.6f))
+                        {
+                            graphics.FillEllipse(badgeBrush, badgeRect);
+                            graphics.DrawEllipse(borderPen, badgeRect);
+                        }
                     }
                 }
 
@@ -1200,9 +1250,9 @@ namespace AudioTray
             SetCycleEnabled(deviceId, enabled);
         }
 
-        public void ApplyDeviceMark(string deviceId, string colorName)
+        public void ApplyDeviceMark(string deviceId, string colorName, string fallbackName = null)
         {
-            SetDeviceMark(deviceId, colorName);
+            SetDeviceMark(deviceId, colorName, fallbackName);
         }
 
         public void TestSwitch()
@@ -1248,7 +1298,10 @@ namespace AudioTray
         public void SelectInputDevice(string id)
         {
             if (!string.Equals(id, AudioManager.GetDefaultDeviceId(EDataFlow.ECapture), StringComparison.OrdinalIgnoreCase))
+            {
                 AudioControls.SetDefaultInput(id);
+                UpdateTrayIcon();
+            }
         }
 
         internal static string GetNextInputDeviceId(IEnumerable<InputDeviceState> inputs, Func<string, bool> selected)
