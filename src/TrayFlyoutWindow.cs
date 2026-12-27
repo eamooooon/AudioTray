@@ -141,7 +141,7 @@ namespace AudioTray
             Grid.SetRow(bottomSeparator, 4);
             rootGrid.Children.Add(bottomSeparator);
 
-            footerGrid = new UniformGrid { Columns = 2, Rows = 1, Margin = new Thickness(12, 0, 12, 18) };
+            footerGrid = new UniformGrid { Columns = 2, Rows = 1, Margin = new Thickness(12, 0, 12, 12) };
             Grid.SetRow(footerGrid, 5);
             rootGrid.Children.Add(footerGrid);
 
@@ -519,16 +519,18 @@ namespace AudioTray
             var hoverBg = Brush(dark ? MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x7A, 0xFF, 0xFF, 0xFF));
             var borderBrush = highlighted
                 ? Brush(dark ? MediaColor.FromArgb(0x55, 0x4F, 0xB3, 0xBF) : MediaColor.FromArgb(0x55, 0x38, 0x95, 0xA3))
-                : Brush(dark ? MediaColor.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                : Brush(dark ? MediaColor.FromArgb(0x24, 0xFF, 0xFF, 0xFF) : MediaColor.FromArgb(0x24, 0x00, 0x00, 0x00));
 
             var btn = new Border
             {
-                Height = 27,
+                Height = 28,
                 CornerRadius = new CornerRadius(6),
                 Margin = margin,
                 Background = normalBg,
                 BorderBrush = borderBrush,
                 BorderThickness = new Thickness(1),
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true,
                 Cursor = WpfCursors.Hand,
                 Child = content
             };
