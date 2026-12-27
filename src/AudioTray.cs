@@ -1035,6 +1035,29 @@ namespace AudioTray
                     graphics.Clear(Color.Transparent);
                     graphics.FillPath(backgroundBrush, backgroundPath);
 
+                    // Diagonal sliced bottom-right corner inside the rounded square for input device color
+                    if (hasInputColor)
+                    {
+                        var state = graphics.Save();
+                        graphics.SetClip(backgroundPath);
+                        var cut = new[]
+                        {
+                            new PointF(18.5f, 32f),
+                            new PointF(32f, 18.5f),
+                            new PointF(32f, 32f)
+                        };
+                        var sepColor = foregroundColor == Color.White
+                            ? Color.FromArgb(235, 255, 255, 255)
+                            : Color.FromArgb(210, 28, 28, 32);
+                        using (var cornerBrush = new SolidBrush(inputColor))
+                        using (var sepPen = new Pen(sepColor, 1.5f))
+                        {
+                            graphics.FillPolygon(cornerBrush, cut);
+                            graphics.DrawLine(sepPen, 18.5f, 32f, 32f, 18.5f);
+                        }
+                        graphics.Restore(state);
+                    }
+
                     if (muted)
                     {
                         graphics.DrawEllipse(muteShadowPen, 8.5f, 8.5f, 15f, 15f);
@@ -1068,21 +1091,6 @@ namespace AudioTray
                                     graphics.FillPath(textBrush, glyphPath);
                                 }
                             }
-                        }
-                    }
-
-                    // Bottom-right input device color badge with crisp thin border separating output & input colors
-                    if (hasInputColor)
-                    {
-                        var badgeRect = new RectangleF(20.5f, 20.5f, 9.5f, 9.5f);
-                        var sepColor = foregroundColor == Color.White
-                            ? Color.FromArgb(245, 255, 255, 255)
-                            : Color.FromArgb(225, 28, 28, 32);
-                        using (var badgeBrush = new SolidBrush(inputColor))
-                        using (var borderPen = new Pen(sepColor, 1.6f))
-                        {
-                            graphics.FillEllipse(badgeBrush, badgeRect);
-                            graphics.DrawEllipse(borderPen, badgeRect);
                         }
                     }
                 }
